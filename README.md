@@ -65,7 +65,7 @@ uv run ruff check . && uv run ruff format .  # lint and format
 uv run mypy src                              # type checking
 ```
 
-Commands to run the bot and the API will be added as the project progresses.
+Full cheat sheet (uv, ruff, mypy, pytest, FastAPI, git): [`docs/COMMANDS.md`](docs/COMMANDS.md).
 
 ---
 

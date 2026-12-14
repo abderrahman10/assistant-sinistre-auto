@@ -1,0 +1,60 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# --- Secrets & config (never commit) ---
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+
+# --- Data: real or generated (PII risk, CNDP law 09-08) ---
+# Only fictitious data under data/fake/ may be committed.
+data/*
+!data/fake/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+uploads/
+scans/
+
+# --- Logs & traces (may contain prompts / PII) ---
+logs/
+*.log
+
+# --- Local model weights & caches (large) ---
+models/
+.EasyOCR/
+*.pt
+*.bin
+*.safetensors
+
+# --- Tooling caches ---
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Editors & OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Claude Code: personal settings ---
+.claude/settings.local.json
+CLAUDE.local.md
+
+# --- Personal Claude instructions (each dev has their own) ---
+CLAUDE.md

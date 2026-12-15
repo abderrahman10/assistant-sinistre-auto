@@ -37,32 +37,48 @@ policy(id, vehicle_id, number, valid_until, coverage)
 
 ### Graph
 
-```
-START -> greeting --faq------> faq (loops until the user says accident) 
-            |
-            +--accident--> accident_plate
-                              | plate not found (2 tries) -> end_human (static: "an agent will call you")
-                              | policy overdue/inactive  -> end_unpaid (static: pay, then call back)
-                              v
-                           injuries
-                              | hurt -> end_emergency (static: emergency numbers)
-                              v
-                           offer_constateur
-                              | no  -> end_steps (static: amicable report steps)
-                              v yes
-                           send_constateur (collect phone + location, loop until both valid)
-                              v
-                           end_constateur (static: "a constateur will contact you shortly")
+```mermaid
+flowchart TD
+    START([START]) --> greeting
+    greeting -->|intent = faq| faq
+    greeting -->|intent = accident| ask_info
+    greeting -->|unclear| greeting
+    faq -->|asks another question| faq
+    faq -->|reports accident| ask_info
+
+    ask_info["ask_info<br/>(asks for plate)"] --> lookup_policy[["lookup_policy<br/>(tool)"]]
+    lookup_policy -->|not found, retries < 2| ask_info
+    lookup_policy -->|not found, 2 tries| no_plate["no_plate_found<br/>(static: could not verify, an agent will contact you)"]
+    lookup_policy -->|overdue / inactive| unpaid["unpaid<br/>(static: pay to activate, then call again)"]
+    lookup_policy -->|active| assess["assess_situation"]
+    no_plate --> END([END])
+    unpaid --> END
+
+    assess -->|hurt| emergency["assess_emergency<br/>(LLM: emergency numbers, follow-up help)"]
+    assess -->|all good| offer["offer_constateur"]
+    emergency -->|user needs more help| emergency
+    emergency -->|no further help needed| END
+
+    offer -->|yes| send["send_constateur<br/>(collect phone + location)"]
+    offer -->|no| amiable["constat_amiable<br/>(static: amicable report steps)"]
+    send -->|phone or location missing| send
+    send -->|both set| req[["request_constateur<br/>(tool)"]]
+    req --> done["end_constateur<br/>(static: a constateur will contact you shortly)"]
+    done --> END
+    amiable --> END
 ```
 
 Nodes:
-- **greeting** (LLM): welcomes the user and classifies the intent as `faq`, `accident`, or `unclear` (ask again). Structured output, not free text.
-- **faq** (LLM): answers from a short FAQ document given in the prompt (no tools). If the user then reports an accident, route back to `accident_plate`.
-- **accident_plate** (LLM extracts, code decides): asks for the plate and normalizes it. Then it calls `lookup_policy`. Routing is plain Python on the tool result, not the LLM.
-- **injuries** (LLM): reads yes or no from the answer, structured output.
+- **greeting** (LLM): welcomes the user and classifies the intent as `faq`, `accident`, or `unclear` (loops back to ask again). Structured output, not free text.
+- **faq** (LLM): answers from a short FAQ document given in the prompt (no tools). Loops while the user keeps asking questions. If the user reports an accident, route to `ask_info`.
+- **ask_info** (LLM extracts, code decides): asks for the plate and normalizes it, then goes to `lookup_policy`.
+- **lookup_policy** (tool node): routing is plain Python on the tool result, not the LLM. Not found with `retries < 2` goes back to `ask_info`; after 2 tries, to `no_plate_found`. Inactive goes to `unpaid`, active to `assess_situation`.
+- **assess_situation** (LLM): reads from the answer whether anyone is hurt (`hurt` or `all good`), structured output.
+- **assess_emergency** (LLM): first gives the emergency numbers (fixed list in code, not improvised), then answers follow-up questions. Loops on itself while the user needs more help (`needs_more_help`), then ends.
 - **offer_constateur** (LLM): reads yes or no.
-- **send_constateur** (LLM extracts, code validates): collects `phone` and `location`. The phone number is checked in code (`^(\+212|0)[5-7]\d{8}$`). Re-asks for whichever field is missing. It routes on when both are set, then calls `request_constateur`.
-- **end_*** nodes are **static strings**, no LLM. Safety-critical messages (emergency, unpaid, "constateur is coming") must not be improvised.
+- **send_constateur** (LLM extracts, code validates): collects `phone` and `location`. The phone number is checked in code (`^(\+212|0)[5-7]\d{8}$`). Re-asks for whichever field is missing. It routes on when both are set.
+- **request_constateur** (tool node): saves the request, then goes to `end_constateur`.
+- **no_plate_found, unpaid, constat_amiable, end_constateur** are **static strings**, no LLM. Safety-critical messages (unpaid, "constateur is coming") must not be improvised.
 
 State: `intent, plate, policy_status, injured, wants_constateur, phone, location, retries`.
 
@@ -71,8 +87,8 @@ Tools (run locally, the LLM only sees their output):
 - `request_constateur(plate, phone, location)`: saves the request for the insurer's dispatch.
 
 Decisions I made that you didn't specify (change if wrong):
-- **Overdue policy:** the bot only says the policy isn't active, asks the user to settle payment, and ends. It does not discuss coverage. **Ask the insurer what really happens.** Under Moroccan insurance law, cover is usually suspended after unpaid premiums and a formal notice, so the real rule (and any grace period) needs confirming. If the insurer still opens a claim file for overdue clients, add that branch.
-- **Injuries:** if hurt, the bot immediately gives emergency numbers (verify: 15 protection civile, 141 SAMU, 19 police, 177 gendarmerie), then ends. It doesn't continue the constateur flow.
+- **Overdue policy:** the bot only says the policy isn't active, asks the user to settle payment and call back, and ends (no return to `ask_info`). It does not discuss coverage. **Ask the insurer what really happens.** Under Moroccan insurance law, cover is usually suspended after unpaid premiums and a formal notice, so the real rule (and any grace period) needs confirming. If the insurer still opens a claim file for overdue clients, add that branch.
+- **Injuries:** if hurt, the bot immediately gives emergency numbers (verify: 15 protection civile, 141 SAMU, 19 police, 177 gendarmerie), keeps helping until the user needs nothing more, then ends. It doesn't continue the constateur flow.
 - **No identity check:** the plate alone unlocks the flow. This is fine because the bot reveals only active/not-active and never any personal data.
 - **Plate not found:** 2 retries, then handoff to a human.
 - **No constateur:** the bot gives the short amicable report (*constat amiable*) steps and ends: fill in the constat with the other driver, take photos, don't admit fault, declare to the insurer within the legal deadline. Confirm the deadline with the insurer.
